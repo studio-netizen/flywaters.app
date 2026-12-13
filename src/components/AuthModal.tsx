@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import TurnstileCheck from '@/components/TurnstileCheck';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Input } from '@/components/ui/input';
@@ -9,6 +10,7 @@ import { Dialog, DialogContent } from '@/components/ui/dialog';
 import logoDark from '@/assets/flywaters-logo-dark.png';
 import { italianProvinces } from '@/lib/italian-provinces';
 import { logAudit } from '@/lib/audit';
+import { useTranslation } from 'react-i18next';
 
 interface AuthModalProps {
   open: boolean;
@@ -30,23 +32,30 @@ const AuthModal = ({ open, onOpenChange, defaultMode = 'login' }: AuthModalProps
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [requestGuideBadge, setRequestGuideBadge] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaVersion, setCaptchaVersion] = useState(0);
   const navigate = useNavigate();
+  const { t } = useTranslation();
 
   const passwordsMatch = password === confirmPassword;
   const canRegister = fullName && lastName && username && email && password && confirmPassword && passwordsMatch && privacyAccepted;
 
   const handleOpenChange = (val: boolean) => {
+    setCaptchaToken(null);
+    setCaptchaVersion(n => n + 1);
     if (val) setIsLogin(defaultMode === 'login');
     onOpenChange(val);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (!captchaToken) { toast.error(t('turnstile.required')); return; }
     setLoading(true);
 
     try {
       if (isLogin) {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
         if (error) {
           logAudit('user.login_failed', 'user', null, { reason: error.message }, email);
           throw error;
@@ -64,6 +73,7 @@ const AuthModal = ({ open, onOpenChange, defaultMode = 'login' }: AuthModalProps
           email,
           password,
           options: {
+            captchaToken,
             data: { full_name: `${fullName} ${lastName}`, username, provincia, request_guide: requestGuideBadge },
             emailRedirectTo: window.location.origin,
           },
@@ -77,11 +87,15 @@ const AuthModal = ({ open, onOpenChange, defaultMode = 'login' }: AuthModalProps
     } catch (err: any) {
       toast.error(err.message);
     } finally {
+      setCaptchaToken(null);
+      setCaptchaVersion(n => n + 1);
       setLoading(false);
     }
   };
 
   const handleResetPassword = async () => {
+    if (loading) return;
+    if (!captchaToken) { toast.error(t('turnstile.required')); return; }
     const resetEmail = email.trim();
     if (!resetEmail) {
       toast.error('Inserisci la tua email prima di continuare');
@@ -91,7 +105,7 @@ const AuthModal = ({ open, onOpenChange, defaultMode = 'login' }: AuthModalProps
     setLoading(true);
     try {
       const redirectTo = 'https://flywaters.app/reset-password';
-      const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, { redirectTo });
+      const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, { redirectTo, captchaToken });
       if (error) {
         console.error('Password reset failed:', error);
         toast.error('Si è verificato un errore. Riprova tra qualche minuto.');
@@ -103,6 +117,8 @@ const AuthModal = ({ open, onOpenChange, defaultMode = 'login' }: AuthModalProps
       console.error('Password reset failed:', err);
       toast.error('Si è verificato un errore. Riprova tra qualche minuto.');
     } finally {
+      setCaptchaToken(null);
+      setCaptchaVersion(n => n + 1);
       setLoading(false);
     }
   };
@@ -262,9 +278,11 @@ const AuthModal = ({ open, onOpenChange, defaultMode = 'login' }: AuthModalProps
               </>
             )}
 
+            <TurnstileCheck key={`${isLogin}-${captchaVersion}`} action="auth" onToken={setCaptchaToken} />
+
             <button
               type="submit"
-              disabled={loading || (!isLogin && !canRegister)}
+              disabled={loading || !captchaToken || (!isLogin && !canRegister)}
               className="w-full py-3.5 rounded-full text-sm tracking-widest uppercase font-medium bg-[#242242] text-[#f5f0e8] hover:opacity-85 transition-opacity disabled:opacity-40 flex items-center justify-center gap-2"
             >
               {loading ? 'Caricamento...' : isLogin ? 'Accedi' : 'Crea account'}

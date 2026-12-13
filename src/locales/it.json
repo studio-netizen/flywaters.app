@@ -1,4 +1,10 @@
 {
+  "turnstile": {
+    "label": "Verifica antispam",
+    "required": "Completa la verifica antispam prima di continuare.",
+    "unavailable": "La verifica non è disponibile. Controlla la connessione e riprova.",
+    "retry": "Riprova verifica"
+  },
   "nav": {
     "feed": "Feed",
     "map": "Mappa",

@@ -1,4 +1,10 @@
 {
+  "turnstile": {
+    "label": "Anti-spam verification",
+    "required": "Complete the anti-spam verification before continuing.",
+    "unavailable": "Verification is unavailable. Check your connection and try again.",
+    "retry": "Retry verification"
+  },
   "nav": {
     "feed": "Feed",
     "map": "Map",

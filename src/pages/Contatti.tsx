@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import TurnstileCheck from '@/components/TurnstileCheck';
 import { Link } from 'react-router-dom';
 import SEOHead from '@/components/SEOHead';
 import { Input } from '@/components/ui/input';
@@ -17,26 +18,30 @@ const Contatti = () => {
   const [privacy, setPrivacy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaVersion, setCaptchaVersion] = useState(0);
 
   const charCount = form.messaggio.length;
   const isValid = form.nome.trim() && form.cognome.trim() && form.email.trim() && form.messaggio.trim() && privacy;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isValid || submitting) return;
+    if (!isValid || submitting || !captchaToken) return;
 
     setSubmitting(true);
     try {
-      const { error } = await supabase.from('contact_submissions' as any).insert({
+      const { data, error } = await supabase.functions.invoke('submit-contact', { body: {
+        token: captchaToken,
+        privacy,
         nome: form.nome.trim(),
         cognome: form.cognome.trim(),
         email: form.email.trim(),
         cellulare: form.cellulare.trim() || null,
         provincia: form.provincia || null,
         messaggio: form.messaggio.trim(),
-      });
+      } });
 
-      if (error) throw error;
+      if (error || !data?.success) throw error || new Error('Submission failed');
       setSubmitted(true);
     } catch {
       toast({
@@ -45,6 +50,8 @@ const Contatti = () => {
         variant: 'destructive',
       });
     } finally {
+      setCaptchaToken(null);
+      setCaptchaVersion(n => n + 1);
       setSubmitting(false);
     }
   };
@@ -87,8 +94,9 @@ const Contatti = () => {
             <form onSubmit={handleSubmit} className="space-y-5">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Nome *</label>
+                  <label htmlFor="contact-nome" className="text-sm font-medium mb-1.5 block">Nome *</label>
                   <Input
+                    id="contact-nome"
                     value={form.nome}
                     onChange={(e) => setForm({ ...form, nome: e.target.value })}
                     required
@@ -97,8 +105,9 @@ const Contatti = () => {
                   />
                 </div>
                 <div>
-                  <label className="text-sm font-medium mb-1.5 block">Cognome *</label>
+                  <label htmlFor="contact-cognome" className="text-sm font-medium mb-1.5 block">Cognome *</label>
                   <Input
+                    id="contact-cognome"
                     value={form.cognome}
                     onChange={(e) => setForm({ ...form, cognome: e.target.value })}
                     required
@@ -109,8 +118,9 @@ const Contatti = () => {
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1.5 block">Email *</label>
+                <label htmlFor="contact-email" className="text-sm font-medium mb-1.5 block">Email *</label>
                 <Input
+                  id="contact-email"
                   type="email"
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -146,8 +156,9 @@ const Contatti = () => {
               </div>
 
               <div>
-                <label className="text-sm font-medium mb-1.5 block">Messaggio *</label>
+                <label htmlFor="contact-message" className="text-sm font-medium mb-1.5 block">Messaggio *</label>
                 <Textarea
+                  id="contact-message"
                   value={form.messaggio}
                   onChange={(e) => {
                     if (e.target.value.length <= 1000) setForm({ ...form, messaggio: e.target.value });
@@ -179,9 +190,11 @@ const Contatti = () => {
                 </label>
               </div>
 
+              <TurnstileCheck key={captchaVersion} action="contact" onToken={setCaptchaToken} />
+
               <Button
                 type="submit"
-                disabled={!isValid || submitting}
+                disabled={!isValid || submitting || !captchaToken}
                 className="w-full h-12 text-sm tracking-widest uppercase font-medium bg-[#242242] text-[#f5f0e8] hover:bg-[#242242]/85 rounded-none"
               >
                 {submitting ? 'Invio in corso...' : 'Invia messaggio'}

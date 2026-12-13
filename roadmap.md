@@ -2,3 +2,7 @@
 - [x] Show complete photos without cropping or unused feed image space.
 - [x] Verify iPhone-sized and desktop presentation with isolated real components and a selected photo.
 - [ ] Verify live authenticated submission: blocked by no available user session in preview.
+- [ ] Add shared Turnstile checks to authentication and contacts, including retry and token expiry handling.
+- [ ] Enforce contact verification on the server and prevent direct inserts.
+- [ ] Test verification rejection, form controls and mobile layout.
+- [ ] Activate native account CAPTCHA after publishing: requires the owner's Lovable Cloud CAPTCHA setting.

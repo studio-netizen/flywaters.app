@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import TurnstileCheck from '@/components/TurnstileCheck';
 import SEOHead from '@/components/SEOHead';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
@@ -28,6 +29,8 @@ const Auth = () => {
   const [marketingConsent, setMarketingConsent] = useState(false);
   const [requestGuideBadge, setRequestGuideBadge] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaVersion, setCaptchaVersion] = useState(0);
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -36,11 +39,13 @@ const Auth = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    if (!captchaToken) { toast.error(t('turnstile.required')); return; }
     setLoading(true);
 
     try {
       if (activeTab === 'login') {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({ email, password, options: { captchaToken } });
         if (error) {
           logAudit('user.login_failed', 'user', null, { reason: error.message }, email);
           throw error;
@@ -58,6 +63,7 @@ const Auth = () => {
           email,
           password,
           options: {
+            captchaToken,
             data: { full_name: `${firstName} ${lastName}`, username, provincia, request_guide: requestGuideBadge },
             emailRedirectTo: window.location.origin,
           },
@@ -95,11 +101,15 @@ const Auth = () => {
     } catch (err: any) {
       toast.error(err.message);
     } finally {
+      setCaptchaToken(null);
+      setCaptchaVersion(n => n + 1);
       setLoading(false);
     }
   };
 
   const handleResetPassword = async () => {
+    if (loading) return;
+    if (!captchaToken) { toast.error(t('turnstile.required')); return; }
     const resetEmail = email.trim();
     if (!resetEmail) {
       toast.error(t('resetPassword.enterEmail'));
@@ -109,7 +119,7 @@ const Auth = () => {
     setLoading(true);
     try {
       const redirectTo = 'https://flywaters.app/reset-password';
-      const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, { redirectTo });
+      const { error } = await supabase.auth.resetPasswordForEmail(resetEmail, { redirectTo, captchaToken });
       if (error) {
         console.error('Password reset failed:', error);
         toast.error('Si è verificato un errore. Riprova tra qualche minuto.');
@@ -122,6 +132,8 @@ const Auth = () => {
       console.error('Password reset failed:', err);
       toast.error('Si è verificato un errore. Riprova tra qualche minuto.');
     } finally {
+      setCaptchaToken(null);
+      setCaptchaVersion(n => n + 1);
       setLoading(false);
     }
   };
@@ -329,9 +341,11 @@ const Auth = () => {
             </>
           )}
 
+          <TurnstileCheck key={`${activeTab}-${captchaVersion}`} action="auth" onToken={setCaptchaToken} />
+
           <button
             type="submit"
-            disabled={loading || (activeTab === 'register' && !canRegister)}
+            disabled={loading || !captchaToken || (activeTab === 'register' && !canRegister)}
             className="w-full py-3.5 rounded-full text-sm tracking-widest uppercase font-medium bg-[#242242] text-white hover:opacity-90 transition-opacity disabled:opacity-40 flex items-center justify-center gap-2 mt-2"
             style={{ marginBottom: 'env(safe-area-inset-bottom, 0px)' }}
           >
