@@ -45,7 +45,7 @@ const EditProfile = () => {
     if (!user) return;
     const fetchProfile = async () => {
       try {
-        const { data } = await supabase.from('profiles').select('*').eq('user_id', user.id).maybeSingle();
+        const { data } = await supabase.from('profiles').select('display_name, username, bio, avatar_url, fishing_types, instagram_url, website_url').eq('user_id', user.id).maybeSingle();
         if (data) {
           setDisplayName(data.display_name || '');
           setUsername(data.username || '');

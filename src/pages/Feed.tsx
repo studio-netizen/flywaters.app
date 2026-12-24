@@ -83,9 +83,9 @@ const Feed = () => {
     fetchFollowedUsers();
     fetchLikedPosts();
     fetchSuggestedUsers();
-    supabase.from('profiles').select('onboarding_completed').eq('user_id', user.id).single()
-      .then(({ data }) => {
-        if (data && !data.onboarding_completed) setShowOnboarding(true);
+    supabase.from('profile_private').select('onboarding_completed').eq('user_id', user.id).maybeSingle()
+      .then(({ data, error }) => {
+        if (!error && !data?.onboarding_completed) setShowOnboarding(true);
       });
   }, [user]);
 

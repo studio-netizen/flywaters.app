@@ -314,10 +314,15 @@ serve(async (req) => {
 
       case "toggle_user_ban": {
         const { userId, ban } = params;
+        // account_suspensions is what row policies check, so a still-valid session loses write access at once.
         if (ban) {
+          const { error: suspendError } = await supabase.from("account_suspensions").upsert({ user_id: userId }, { onConflict: "user_id" });
+          if (suspendError) throw suspendError;
           await supabase.auth.admin.updateUserById(userId, { ban_duration: "87600h" });
         } else {
           await supabase.auth.admin.updateUserById(userId, { ban_duration: "none" });
+          const { error: restoreError } = await supabase.from("account_suspensions").delete().eq("user_id", userId);
+          if (restoreError) throw restoreError;
         }
         await audit(
           ban ? "admin.user_disabled" : "admin.user_enabled",

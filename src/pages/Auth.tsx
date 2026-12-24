@@ -79,7 +79,7 @@ const Auth = () => {
               marketing_consent: marketingConsent,
             }, { onConflict: 'user_id' })
             .then(() => {});
-          const profileUpdate: Record<string, any> = { age_confirmed: true };
+          const profileUpdate: { user_id: string; age_confirmed: boolean; referred_by?: string } = { user_id: data.user.id, age_confirmed: true };
           if (requestGuideBadge) {
             supabase.from('guide_requests').insert({ user_id: data.user.id }).then(() => {});
           }
@@ -87,9 +87,8 @@ const Auth = () => {
           try { referredBy = localStorage.getItem('flywaters_referred_by'); } catch {}
           if (referredBy) profileUpdate.referred_by = referredBy;
           supabase
-            .from('profiles')
-            .update(profileUpdate)
-            .eq('user_id', data.user.id)
+            .from('profile_private')
+            .upsert(profileUpdate, { onConflict: 'user_id' })
             .then(() => {
               if (referredBy) {
                 try { localStorage.removeItem('flywaters_referred_by'); } catch {}

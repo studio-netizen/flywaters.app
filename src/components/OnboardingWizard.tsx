@@ -108,15 +108,20 @@ const OnboardingWizard = ({ onComplete }: OnboardingWizardProps) => {
         avatarUrl = `${publicUrl}?t=${Date.now()}`;
       }
 
-      const updates: Record<string, any> = {
-        onboarding_completed: true,
-      };
+      const updates: Record<string, any> = {};
       if (username.trim()) updates.username = username.trim().toLowerCase();
       if (bio.trim()) updates.bio = bio.trim();
       if (fishingTypes.length > 0) updates.fishing_types = fishingTypes;
       if (avatarUrl) updates.avatar_url = avatarUrl;
 
-      await supabase.from('profiles').update(updates).eq('user_id', user.id);
+      if (Object.keys(updates).length > 0) {
+        const { error } = await supabase.from('profiles').update(updates).eq('user_id', user.id);
+        if (error) throw error;
+      }
+      const { error: flagError } = await supabase
+        .from('profile_private')
+        .upsert({ user_id: user.id, onboarding_completed: true }, { onConflict: 'user_id' });
+      if (flagError) throw flagError;
       onComplete();
     } catch (err: any) {
       toast.error(err.message || 'Errore durante il salvataggio');

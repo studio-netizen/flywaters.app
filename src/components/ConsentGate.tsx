@@ -53,9 +53,8 @@ const ConsentGate = ({ onAccepted }: { onAccepted?: () => void }) => {
       }, { onConflict: 'user_id' });
     if (!error) {
       await supabase
-        .from('profiles')
-        .update({ age_confirmed: true })
-        .eq('user_id', user.id);
+        .from('profile_private')
+        .upsert({ user_id: user.id, age_confirmed: true }, { onConflict: 'user_id' });
     }
     setSaving(false);
     if (error) {
