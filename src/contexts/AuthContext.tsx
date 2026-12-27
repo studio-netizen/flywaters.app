@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState, ReactNode } from 'react
 import { User, Session } from '@supabase/supabase-js';
 import { supabase } from '@/integrations/supabase/client';
 import { logAudit } from '@/lib/audit';
+import { isNewSignIn } from '@/lib/sign-in-marker';
 
 interface AuthContextType {
   user: User | null;
@@ -64,12 +65,17 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
       // Side effects via setTimeout to avoid deadlock
       if (event === 'SIGNED_IN' && newSession?.user) {
+        // SIGNED_IN also fires on every app open with a stored session:
+        // record last-login and the login audit entry only for a real sign-in.
+        const realSignIn = isNewSignIn(newSession);
         setTimeout(() => {
-          supabase
-            .from('crm_contacts')
-            .update({ last_login: new Date().toISOString(), updated_at: new Date().toISOString() })
-            .eq('user_id', newSession.user.id)
-            .then(() => {});
+          if (realSignIn) {
+            supabase
+              .from('crm_contacts')
+              .update({ last_login: new Date().toISOString(), updated_at: new Date().toISOString() })
+              .eq('user_id', newSession.user.id)
+              .then(() => {});
+          }
 
           const isNewUser = newSession.user.created_at &&
             (Date.now() - new Date(newSession.user.created_at).getTime()) < 60000;
@@ -83,7 +89,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
                 display_name: newSession.user.user_metadata?.full_name,
               },
             }).catch((err) => console.error('Welcome email error:', err));
-          } else {
+          } else if (realSignIn) {
             logAudit('user.login', 'user', newSession.user.id, {
               provider: newSession.user.app_metadata?.provider,
             });

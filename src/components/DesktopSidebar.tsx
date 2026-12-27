@@ -7,16 +7,19 @@ import logoImg from '@/assets/flywaters-logo-dark.png';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { timed } from '@/lib/query-timing';
+import { useAfterFeedVisible } from '@/lib/feed-ready';
+import { useIsDesktop } from '@/hooks/use-desktop';
 import { useUnreadMessages } from '@/hooks/useUnreadMessages';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
 import UserSearch from '@/components/UserSearch';
 import SidebarWidgets from '@/components/SidebarWidgets';
 
-const DesktopSidebar = () => {
+const DesktopSidebarInner = () => {
   const { user, signOut } = useAuth();
   const location = useLocation();
   const unreadMessages = useUnreadMessages();
+  const afterFeed = useAfterFeedVisible();
   const { t } = useTranslation();
 
   const { data: profile } = useQuery({
@@ -31,7 +34,7 @@ const DesktopSidebar = () => {
 
   const { data: unreadNotifs = 0 } = useQuery({
     queryKey: ['unread-notifs', user?.id],
-    enabled: !!user,
+    enabled: !!user && afterFeed,
     staleTime: 60_000,
     queryFn: async () => {
       const { count } = await timed('Sidebar notifications.count', supabase.from('notifications')
@@ -117,6 +120,12 @@ const DesktopSidebar = () => {
       )}
     </aside>
   );
+};
+
+// The sidebar only exists on desktop widths: on phones it is not mounted, so it fetches nothing.
+const DesktopSidebar = () => {
+  const isDesktop = useIsDesktop();
+  return isDesktop ? <DesktopSidebarInner /> : null;
 };
 
 export default memo(DesktopSidebar);

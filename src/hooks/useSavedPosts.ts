@@ -4,16 +4,18 @@ import { timed } from '@/lib/query-timing';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 
-export function useSavedPosts() {
+export function useSavedPosts(enabled = true) {
   const { user } = useAuth();
   const [saved, setSaved] = useState<Set<string>>(new Set());
 
   useEffect(() => {
     if (!user) { setSaved(new Set()); return; }
+    if (!enabled) return;
     timed('useSavedPosts saved_posts', supabase.from('saved_posts').select('post_id').eq('user_id', user.id)).then(({ data }) => {
       if (data) setSaved(new Set(data.map((r: any) => r.post_id)));
     });
-  }, [user]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, enabled]);
 
   const toggleSave = useCallback(async (postId: string) => {
     if (!user) { toast.error('Accedi per salvare i post'); return; }

@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext';
 const Landing = lazy(() => import('./Landing'));
 import { supabase } from '@/integrations/supabase/client';
 import { timed } from '@/lib/query-timing';
+import { setFeedReady, useFeedReady } from '@/lib/feed-ready';
 import { Heart, MessageCircle, Share2, MapPin, Send, Search, Bookmark, BookmarkCheck } from 'lucide-react';
 import { useSavedPosts } from '@/hooks/useSavedPosts';
 import PostActionsMenu from '@/components/PostActionsMenu';
@@ -76,19 +77,30 @@ const Feed = () => {
   const [loadError, setLoadError] = useState(false);
   const unreadMessages = useUnreadMessages();
   const { t } = useTranslation();
-  const { saved, toggleSave } = useSavedPosts();
+  const feedReady = useFeedReady();
+  const { saved, toggleSave } = useSavedPosts(feedReady);
   const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!user) return;
     fetchFollowedUsers();
     fetchLikedPosts();
-    fetchSuggestedUsers();
     timed('Feed profile_private.onboarding', supabase.from('profile_private').select('onboarding_completed').eq('user_id', user.id).maybeSingle())
       .then(({ data, error }) => {
         if (!error && !data?.onboarding_completed) setShowOnboarding(true);
       });
-  }, [user]);
+    // Keyed on the member id: auth signals replace the user object without changing who is signed in.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id]);
+
+  // Secondary data waits until the first posts are on screen.
+  useEffect(() => {
+    if (!user || !feedReady) return;
+    fetchSuggestedUsers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, feedReady]);
+
+  useEffect(() => () => setFeedReady(false), []);
 
   useEffect(() => {
     if (!user) return;
@@ -99,14 +111,15 @@ const Feed = () => {
       setLoading(false);
       const y = feedScroll[feedMode];
       if (y) requestAnimationFrame(() => window.scrollTo(0, y));
+      setFeedReady(true);
       fetchPosts(0, true, true);
     } else {
       setPosts([]);
       setHasMore(true);
-      fetchPosts(0, true);
+      fetchPosts(0, true).finally(() => setFeedReady(true));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, feedMode, feedMode === 'following' ? followedUsers : null]);
+  }, [user?.id, feedMode, feedMode === 'following' ? followedUsers : null]);
 
   // Remember scroll position so returning to the feed lands where you left.
   useEffect(() => {
