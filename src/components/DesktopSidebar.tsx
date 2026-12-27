@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import logoImg from '@/assets/flywaters-logo-dark.png';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { timed } from '@/lib/query-timing';
 import { useUnreadMessages } from '@/hooks/useUnreadMessages';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '@/components/LanguageSwitcher';
@@ -23,7 +24,7 @@ const DesktopSidebar = () => {
     enabled: !!user,
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase.from('profiles').select('id, user_id, username, display_name, avatar_url, fishing_types').eq('user_id', user!.id).single();
+      const { data } = await timed('Sidebar profiles.me', supabase.from('profiles').select('id, user_id, username, display_name, avatar_url, fishing_types').eq('user_id', user!.id).single());
       return data;
     },
   });
@@ -33,9 +34,9 @@ const DesktopSidebar = () => {
     enabled: !!user,
     staleTime: 60_000,
     queryFn: async () => {
-      const { count } = await supabase.from('notifications')
+      const { count } = await timed('Sidebar notifications.count', supabase.from('notifications')
         .select('id', { count: 'exact', head: true })
-        .eq('user_id', user!.id).eq('read', false);
+        .eq('user_id', user!.id).eq('read', false));
       return count || 0;
     },
   });

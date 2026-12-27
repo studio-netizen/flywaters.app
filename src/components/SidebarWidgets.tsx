@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Star } from 'lucide-react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { timed } from '@/lib/query-timing';
 import { useAuth } from '@/contexts/AuthContext';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 
@@ -30,17 +31,17 @@ const SidebarWidgets = () => {
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
     queryFn: async () => {
-      const { data: profiles } = await supabase
+      const { data: profiles } = await timed('Widgets topUsers.profiles', supabase
         .from('profiles')
         .select('user_id, username, display_name, avatar_url')
-        .limit(20);
+        .limit(20));
       if (!profiles) return [];
       const ids = profiles.filter(p => !user || p.user_id !== user.id).map(p => p.user_id);
       if (!ids.length) return [];
-      const { data: postRows } = await supabase
+      const { data: postRows } = await timed('Widgets topUsers.postCounts', supabase
         .from('posts')
         .select('user_id')
-        .in('user_id', ids);
+        .in('user_id', ids));
       const counts = new Map<string, number>();
       (postRows || []).forEach(r => counts.set(r.user_id, (counts.get(r.user_id) || 0) + 1));
       return profiles
@@ -56,11 +57,11 @@ const SidebarWidgets = () => {
     staleTime: 5 * 60_000,
     gcTime: 10 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase
+      const { data } = await timed('Widgets topSpots', supabase
         .from('spots')
         .select('id, name, avg_rating, review_count')
         .order('review_count', { ascending: false })
-        .limit(3);
+        .limit(3));
       return (data as TopSpot[]) || [];
     },
   });
@@ -70,10 +71,10 @@ const SidebarWidgets = () => {
     enabled: !!user,
     staleTime: 2 * 60_000,
     queryFn: async () => {
-      const { data } = await supabase
+      const { data } = await timed('Widgets follows.mine', supabase
         .from('follows')
         .select('following_id')
-        .eq('follower_id', user!.id);
+        .eq('follower_id', user!.id));
       return new Set((data || []).map((x) => x.following_id));
     },
   });

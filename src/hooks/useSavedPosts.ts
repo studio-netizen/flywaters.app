@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
+import { timed } from '@/lib/query-timing';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 
@@ -9,7 +10,7 @@ export function useSavedPosts() {
 
   useEffect(() => {
     if (!user) { setSaved(new Set()); return; }
-    supabase.from('saved_posts').select('post_id').eq('user_id', user.id).then(({ data }) => {
+    timed('useSavedPosts saved_posts', supabase.from('saved_posts').select('post_id').eq('user_id', user.id)).then(({ data }) => {
       if (data) setSaved(new Set(data.map((r: any) => r.post_id)));
     });
   }, [user]);

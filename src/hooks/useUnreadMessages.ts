@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { timed } from '@/lib/query-timing';
 import { useAuth } from '@/contexts/AuthContext';
 
 export function useUnreadMessages() {
@@ -13,11 +14,11 @@ export function useUnreadMessages() {
     staleTime: 30_000,
     gcTime: 5 * 60_000,
     queryFn: async () => {
-      const { count } = await supabase
+      const { count } = await timed('useUnreadMessages messages.count', supabase
         .from('messages')
         .select('id', { count: 'exact', head: true })
         .eq('receiver_id', user!.id)
-        .eq('read', false);
+        .eq('read', false));
       return count || 0;
     },
   });

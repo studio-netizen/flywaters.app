@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 const Landing = lazy(() => import('./Landing'));
 import { supabase } from '@/integrations/supabase/client';
+import { timed } from '@/lib/query-timing';
 import { Heart, MessageCircle, Share2, MapPin, Send, Search, Bookmark, BookmarkCheck } from 'lucide-react';
 import { useSavedPosts } from '@/hooks/useSavedPosts';
 import PostActionsMenu from '@/components/PostActionsMenu';
@@ -83,7 +84,7 @@ const Feed = () => {
     fetchFollowedUsers();
     fetchLikedPosts();
     fetchSuggestedUsers();
-    supabase.from('profile_private').select('onboarding_completed').eq('user_id', user.id).maybeSingle()
+    timed('Feed profile_private.onboarding', supabase.from('profile_private').select('onboarding_completed').eq('user_id', user.id).maybeSingle())
       .then(({ data, error }) => {
         if (!error && !data?.onboarding_completed) setShowOnboarding(true);
       });
@@ -139,7 +140,7 @@ const Feed = () => {
     );
 
     const { data, error } = await Promise.race([
-      query as unknown as Promise<{ data: unknown; error: { message: string } | null }>,
+      timed(`Feed posts.page offset=${offset}`, query) as unknown as Promise<{ data: unknown; error: { message: string } | null }>,
       timeout,
     ]);
 
@@ -192,32 +193,32 @@ const Feed = () => {
 
   const fetchLikedPosts = async () => {
     if (!user) return;
-    const { data } = await supabase.from('likes').select('post_id').eq('user_id', user.id);
+    const { data } = await timed('Feed likes.mine', supabase.from('likes').select('post_id').eq('user_id', user.id));
     if (data) setLikedPosts(new Set(data.map(l => l.post_id)));
   };
 
   const fetchFollowedUsers = async () => {
     if (!user) return;
-    const { data } = await supabase.from('follows').select('following_id').eq('follower_id', user.id);
+    const { data } = await timed('Feed follows.mine', supabase.from('follows').select('following_id').eq('follower_id', user.id));
     if (data) setFollowedUsers(new Set(data.map(f => f.following_id)));
   };
 
   const fetchSuggestedUsers = async () => {
     if (!user) return;
-    const { data: profiles } = await supabase
+    const { data: profiles } = await timed('Feed suggested.profiles', supabase
       .from('profiles')
       .select('user_id, username, display_name, avatar_url, is_guide')
       .neq('user_id', user.id)
-      .limit(10);
+      .limit(10));
 
     if (!profiles) return;
 
     // Single batched query instead of N+1 counts (was firing 10 round-trips per Feed load)
     const ids = profiles.map(p => p.user_id);
-    const { data: postRows } = await supabase
+    const { data: postRows } = await timed('Feed suggested.postCounts', supabase
       .from('posts')
       .select('user_id')
-      .in('user_id', ids);
+      .in('user_id', ids));
 
     const counts = new Map<string, number>();
     (postRows || []).forEach(r => counts.set(r.user_id, (counts.get(r.user_id) || 0) + 1));
