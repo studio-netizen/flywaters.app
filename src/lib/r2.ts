@@ -121,7 +121,9 @@ export function isR2Url(url: string | null | undefined): boolean {
 /** Feed-sized copy of a post photo, stored next to the original. */
 export function getThumbUrl(url: string | null | undefined): string | null {
   if (!url || !isR2Url(url) || !/\/posts\//.test(url)) return null;
-  return url.replace(/(\.[a-z0-9]+)?$/i, "-t.webp");
+  // Keep the original extension: the feed copy is encoded in whatever format
+  // the browser that uploaded it could actually produce.
+  return url.replace(/(\.[a-z0-9]+)?$/i, '-t$1');
 }
 
 /**

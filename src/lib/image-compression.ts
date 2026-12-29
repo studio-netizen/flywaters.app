@@ -16,12 +16,54 @@ export interface CompressionResult {
 
 type Preset = 'default' | 'avatar' | 'blog' | 'thumb';
 
-const presets: Record<Preset, { maxSizeMB: number; maxWidthOrHeight: number; initialQuality: number }> = {
-  default: { maxSizeMB: 0.6, maxWidthOrHeight: 1440, initialQuality: 0.8 },
-  avatar: { maxSizeMB: 0.3, maxWidthOrHeight: 400, initialQuality: 0.85 },
-  thumb: { maxSizeMB: 0.12, maxWidthOrHeight: 720, initialQuality: 0.75 },
-  blog: { maxSizeMB: 1.0, maxWidthOrHeight: 1200, initialQuality: 0.85 },
+interface PresetConfig {
+  /** Longest side kept. Dimensions are never reduced to reach a byte target. */
+  maxWidthOrHeight: number;
+  initialQuality: number;
+  /**
+   * Safety cap only. It has to stay well above what these dimensions actually
+   * produce: the compressor reaches it by shrinking the image, so a target the
+   * browser cannot hit with the chosen quality silently destroys resolution.
+   */
+  maxSizeMB: number;
+}
+
+const presets: Record<Preset, PresetConfig> = {
+  default: { maxWidthOrHeight: 1600, initialQuality: 0.82, maxSizeMB: 4 },
+  avatar: { maxWidthOrHeight: 400, initialQuality: 0.85, maxSizeMB: 1 },
+  thumb: { maxWidthOrHeight: 1080, initialQuality: 0.78, maxSizeMB: 1.5 },
+  blog: { maxWidthOrHeight: 1200, initialQuality: 0.85, maxSizeMB: 2 },
 };
+
+export type OutputFormat = 'image/webp' | 'image/jpeg';
+
+let cachedFormat: OutputFormat | null = null;
+
+/**
+ * iOS Safari hands back PNG bytes when a canvas is asked for WebP. PNG is
+ * lossless, so the quality knob does nothing, the byte target is never reached,
+ * and the compressor keeps shrinking the picture until it runs out of attempts
+ * — that is how a phone photo ended up 320px wide in the feed. Detect the real
+ * capability once and use JPEG where WebP encoding is not actually available.
+ */
+export function outputFormat(): OutputFormat {
+  if (cachedFormat) return cachedFormat;
+  let canEncodeWebp = false;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 1;
+    probe.height = 1;
+    canEncodeWebp = probe.toDataURL('image/webp').startsWith('data:image/webp');
+  } catch {
+    canEncodeWebp = false;
+  }
+  cachedFormat = canEncodeWebp ? 'image/webp' : 'image/jpeg';
+  return cachedFormat;
+}
+
+function formatExtension(mime: OutputFormat): string {
+  return mime === 'image/webp' ? 'webp' : 'jpg';
+}
 
 export function validateImageFile(file: File): string | null {
   const type = (file.type || '').toLowerCase();
@@ -70,13 +112,15 @@ async function decode(file: File): Promise<ImageBitmap | HTMLImageElement> {
 }
 
 /**
- * Canvas fallback: always produces a JPEG/WebP under `targetBytes`, degrading
- * quality then dimensions. Works for HEIC on browsers that decode it natively.
+ * Canvas fallback: always produces a file under `targetBytes`, degrading
+ * quality first and only then dimensions, never below `minDimension`.
+ * Works for HEIC on browsers that decode it natively.
  */
 async function canvasCompress(
   file: File,
   maxWidthOrHeight: number,
   targetBytes: number,
+  minDimension = 0,
 ): Promise<File | null> {
   let source: ImageBitmap | HTMLImageElement;
   try {
@@ -88,8 +132,11 @@ async function canvasCompress(
   const sh = (source as ImageBitmap).height || (source as HTMLImageElement).naturalHeight;
   if (!sw || !sh) return null;
 
-  const mime = 'image/webp';
+  const mime = outputFormat();
+  const ext = formatExtension(mime);
+  const floor = Math.max(1, minDimension);
   let dimension = maxWidthOrHeight;
+  let best: File | null = null;
 
   for (let pass = 0; pass < 4; pass++) {
     const scale = Math.min(1, dimension / Math.max(sw, sh));
@@ -102,18 +149,20 @@ async function canvasCompress(
     if (!ctx) return null;
     ctx.drawImage(source as CanvasImageSource, 0, 0, w, h);
 
-    for (const quality of [0.82, 0.7, 0.6, 0.45]) {
+    for (const quality of [0.85, 0.78, 0.7, 0.6]) {
       const blob = await new Promise<Blob | null>((resolve) =>
         canvas.toBlob((b) => resolve(b), mime, quality),
       );
       if (!blob) break;
-      if (blob.size <= targetBytes) {
-        return new File([blob], renameTo(file.name, 'webp'), { type: blob.type || mime });
-      }
+      const out = new File([blob], renameTo(file.name, ext), { type: blob.type || mime });
+      if (out.size <= targetBytes) return out;
+      if (!best || out.size < best.size) best = out;
     }
-    dimension = Math.round(dimension * 0.7);
+
+    if (dimension <= floor) break;
+    dimension = Math.max(floor, Math.round(dimension * 0.7));
   }
-  return null;
+  return best;
 }
 
 /**
@@ -128,6 +177,8 @@ export async function compressImage(
   const originalSize = file.size;
   const preset = presets[type];
   const targetBytes = preset.maxSizeMB * 1024 * 1024;
+  const mime = outputFormat();
+  const ext = formatExtension(mime);
   const isHeic = /image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name);
 
   // 1) Library path (skipped for HEIC — it cannot decode it in most browsers).
@@ -137,12 +188,12 @@ export async function compressImage(
         maxSizeMB: preset.maxSizeMB,
         maxWidthOrHeight: preset.maxWidthOrHeight,
         useWebWorker: true,
-        fileType: 'image/webp',
+        fileType: mime,
         initialQuality: preset.initialQuality,
       });
       if (compressed.size <= MAX_UPLOAD_BYTES) {
         return {
-          file: new File([compressed], renameTo(file.name, 'webp'), { type: 'image/webp' }),
+          file: new File([compressed], renameTo(file.name, ext), { type: mime }),
           originalSize,
           compressedSize: compressed.size,
           wasCompressed: true,
@@ -154,9 +205,10 @@ export async function compressImage(
   }
 
   // 2) Canvas fallback (HEIC, huge files, worker failures).
+  const floor = Math.round(preset.maxWidthOrHeight * 0.6);
   const viaCanvas =
-    (await canvasCompress(file, preset.maxWidthOrHeight, targetBytes)) ??
-    (await canvasCompress(file, preset.maxWidthOrHeight, MAX_UPLOAD_BYTES * 0.9));
+    (await canvasCompress(file, preset.maxWidthOrHeight, targetBytes, floor)) ??
+    (await canvasCompress(file, preset.maxWidthOrHeight, MAX_UPLOAD_BYTES * 0.9, floor));
   if (viaCanvas) {
     return {
       file: viaCanvas,
