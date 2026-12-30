@@ -28,15 +28,17 @@ export function sessionMarker(session: SessionLike): string | null {
 }
 
 /** True the first time a given auth session is seen on this device, false on later app opens. */
-export function isNewSignIn(session: SessionLike, storage?: StorageLike): boolean {
+export function isNewSignIn(session: SessionLike, storage?: StorageLike, openedAt?: number): boolean {
   const marker = sessionMarker(session);
-  if (!marker) return true;
+  if (!marker) return false;
+  const signedInAt = Date.parse(session?.user?.last_sign_in_at ?? '');
+  const restoredSession = openedAt !== undefined && (!Number.isFinite(signedInAt) || signedInAt < openedAt);
   try {
     const store = storage ?? window.localStorage;
     if (store.getItem(KEY) === marker) return false;
     store.setItem(KEY, marker);
   } catch {
-    // storage unavailable: keep the previous behaviour and record the sign-in
+    // A restored session must not become a login merely because storage is unavailable.
   }
-  return true;
+  return !restoredSession;
 }

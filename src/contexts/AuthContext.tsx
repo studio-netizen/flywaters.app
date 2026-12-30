@@ -47,6 +47,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   useEffect(() => {
     let isMounted = true;
+    const openedAt = Date.now();
 
     // Safety timeout: if auth init takes more than 5s, unblock the app
     const safetyTimeout = setTimeout(() => {
@@ -67,7 +68,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       if (event === 'SIGNED_IN' && newSession?.user) {
         // SIGNED_IN also fires on every app open with a stored session:
         // record last-login and the login audit entry only for a real sign-in.
-        const realSignIn = isNewSignIn(newSession);
+        const realSignIn = isNewSignIn(newSession, undefined, openedAt);
         setTimeout(() => {
           if (realSignIn) {
             supabase
@@ -79,7 +80,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
           const isNewUser = newSession.user.created_at &&
             (Date.now() - new Date(newSession.user.created_at).getTime()) < 60000;
-          if (isNewUser) {
+          if (isNewUser && realSignIn) {
             logAudit('user.registered', 'user', newSession.user.id, {
               provider: newSession.user.app_metadata?.provider,
             });
